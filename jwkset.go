@@ -109,7 +109,7 @@ func ParseJSONWebKeySet(data []byte, opts ...JWKSetOption) (*JSONWebKeySet, erro
 		return nil, errors.New("go-jose/go-jose: invalid JWK Set: missing \"keys\" member")
 	}
 
-	set := &JSONWebKeySet{Keys: make([]JSONWebKey, 0, len(*doc.Keys))}
+	set := &JSONWebKeySet{keys: make([]JSONWebKey, 0, len(*doc.Keys))}
 
 	for i, member := range *doc.Keys {
 		// Look at kty and kid before anything else. Decoding a whole key
@@ -140,8 +140,20 @@ func ParseJSONWebKeySet(data []byte, opts ...JWKSetOption) (*JSONWebKeySet, erro
 			}
 			return nil, fmt.Errorf("go-jose/go-jose: invalid JWK Set: key %d: %w", i, err)
 		}
-		set.Keys = append(set.Keys, key)
+		set.keys = append(set.keys, key)
 	}
 
 	return set, nil
+}
+
+// MarshalJSONWebKeySet encodes a JWK Set as {"keys":[...]}. An empty or nil
+// set is encoded with an empty array.
+func MarshalJSONWebKeySet(s *JSONWebKeySet) ([]byte, error) {
+	doc := struct {
+		Keys []JSONWebKey `json:"keys"`
+	}{Keys: []JSONWebKey{}}
+	if s != nil && len(s.keys) > 0 {
+		doc.Keys = s.keys
+	}
+	return json.Marshal(doc)
 }

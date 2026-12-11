@@ -63,7 +63,7 @@ func TestParseJSONWebKeySetMixed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	keys := set.Keys
+	keys := set.Keys()
 	if len(keys) != 2 || keys[0].KeyID != "ec1" || keys[1].KeyID != "akp1" {
 		t.Fatalf("unexpected keys: %+v", keys)
 	}
@@ -98,8 +98,8 @@ func TestParseJSONWebKeySetUnknownAKPAlgorithm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(set.Keys) != 1 || set.Keys[0].KeyID != "ec1" {
-		t.Errorf("unexpected keys: %+v", set.Keys)
+	if len(set.Keys()) != 1 || set.Keys()[0].KeyID != "ec1" {
+		t.Errorf("unexpected keys: %+v", set.Keys())
 	}
 
 	_, err = ParseJSONWebKeySet([]byte(data), FailOnUnsupportedKeys())
@@ -151,8 +151,8 @@ func TestParseJSONWebKeySetErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(set.Keys) != 1 {
-		t.Errorf("got %d keys, want 1", len(set.Keys))
+	if len(set.Keys()) != 1 {
+		t.Errorf("got %d keys, want 1", len(set.Keys()))
 	}
 }
 
@@ -162,8 +162,8 @@ func TestParseJSONWebKeySetEmpty(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", data, err)
 		}
-		if len(set.Keys) != 0 {
-			t.Errorf("%s: got %d keys", data, len(set.Keys))
+		if len(set.Keys()) != 0 {
+			t.Errorf("%s: got %d keys", data, len(set.Keys()))
 		}
 	}
 }
@@ -173,8 +173,8 @@ func TestParseJSONWebKeySetAllSkipped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(set.Keys) != 0 {
-		t.Errorf("got %d keys, want 0", len(set.Keys))
+	if len(set.Keys()) != 0 {
+		t.Errorf("got %d keys, want 0", len(set.Keys()))
 	}
 }
 
@@ -189,8 +189,8 @@ func TestVerifyWithParsedSetContainingAKP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(set.Keys) != 2 {
-		t.Fatalf("got %d keys, want 2", len(set.Keys))
+	if len(set.Keys()) != 2 {
+		t.Fatalf("got %d keys, want 2", len(set.Keys()))
 	}
 
 	signer, err := NewSigner(SigningKey{Algorithm: ES256, Key: JSONWebKey{Key: ec, KeyID: "ec1"}}, nil)
@@ -236,8 +236,8 @@ func TestParseJSONWebKeySetOnSkippedKeyUnknownAKPAlgorithm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls != 1 || len(set.Keys) != 1 || set.Keys[0].KeyID != "ec1" {
-		t.Errorf("got %d callbacks and keys %+v, want 1 callback and only ec1", calls, set.Keys)
+	if calls != 1 || len(set.Keys()) != 1 || set.Keys()[0].KeyID != "ec1" {
+		t.Errorf("got %d callbacks and keys %+v, want 1 callback and only ec1", calls, set.Keys())
 	}
 }
 
@@ -257,8 +257,8 @@ func TestParseJSONWebKeySetOnSkippedKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(set.Keys) != 1 || set.Keys[0].KeyID != "sym" {
-		t.Errorf("unexpected keys: %+v", set.Keys)
+	if len(set.Keys()) != 1 || set.Keys()[0].KeyID != "sym" {
+		t.Errorf("unexpected keys: %+v", set.Keys())
 	}
 	want := []skip{{"fut1", "FUTURE"}, {"p224", "EC"}}
 	if !slices.Equal(got, want) {

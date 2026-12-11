@@ -346,11 +346,11 @@ func TestUnmarshalPrivateJWKAllowed(t *testing.T) {
 
 	jwks, err := ParseJSONWebKeySet([]byte(`{"keys":[`+string(raw)+`]}`), AllowPrivateKeys())
 	require.NoError(t, err)
-	if len(jwks.Keys) != 1 {
-		t.Fatalf("expected 1 key, got %d", len(jwks.Keys))
+	if len(jwks.Keys()) != 1 {
+		t.Fatalf("expected 1 key, got %d", len(jwks.Keys()))
 	}
-	if _, ok := jwks.Keys[0].Key.(*rsa.PrivateKey); !ok {
-		t.Errorf("expected *rsa.PrivateKey, got %T", jwks.Keys[0].Key)
+	if _, ok := jwks.Keys()[0].Key.(*rsa.PrivateKey); !ok {
+		t.Errorf("expected *rsa.PrivateKey, got %T", jwks.Keys()[0].Key)
 	}
 }
 
@@ -1236,20 +1236,17 @@ func TestThumbprint(t *testing.T) {
 func TestMarshalUnmarshalJWKSet(t *testing.T) {
 	jwk1 := JSONWebKey{Key: rsaTestKey, KeyID: "ABCDEFG", Algorithm: "foo"}
 	jwk2 := JSONWebKey{Key: rsaTestKey, KeyID: "GFEDCBA", Algorithm: "foo"}
-	var set JSONWebKeySet
-	set.Keys = append(set.Keys, jwk1)
-	set.Keys = append(set.Keys, jwk2)
+	set := NewJSONWebKeySet(jwk1, jwk2)
 
-	jsonbar, err := json.Marshal(&set)
+	jsonbar, err := MarshalJSONWebKeySet(set)
 	if err != nil {
 		t.Error("problem marshalling set", err)
 	}
-	var set2 JSONWebKeySet
-	err = json.Unmarshal(jsonbar, &set2)
+	set2, err := ParseJSONWebKeySet(jsonbar, AllowPrivateKeys())
 	if err != nil {
 		t.Fatal("problem unmarshalling set", err)
 	}
-	jsonbar2, err := json.Marshal(&set2)
+	jsonbar2, err := MarshalJSONWebKeySet(set2)
 	if err != nil {
 		t.Fatal("problem marshalling set", err)
 	}
@@ -1261,15 +1258,23 @@ func TestMarshalUnmarshalJWKSet(t *testing.T) {
 func TestJWKSetKey(t *testing.T) {
 	jwk1 := JSONWebKey{Key: rsaTestKey, KeyID: "ABCDEFG", Algorithm: "foo"}
 	jwk2 := JSONWebKey{Key: rsaTestKey, KeyID: "GFEDCBA", Algorithm: "foo"}
-	var set JSONWebKeySet
-	set.Keys = append(set.Keys, jwk1)
-	set.Keys = append(set.Keys, jwk2)
+	set := NewJSONWebKeySet(jwk1, jwk2)
 	k := set.Key("ABCDEFG")
 	if len(k) != 1 {
 		t.Errorf("method should return slice with one key not %d", len(k))
 	}
 	if k[0].KeyID != "ABCDEFG" {
 		t.Error("method should return key with ID ABCDEFG")
+	}
+}
+
+func TestJSONWebKeySetNilReceiver(t *testing.T) {
+	var set *JSONWebKeySet
+	if got := set.Keys(); got != nil {
+		t.Errorf("Keys() on nil set = %v, want nil", got)
+	}
+	if got := set.Key("a"); got != nil {
+		t.Errorf("Key() on nil set = %v, want nil", got)
 	}
 }
 
