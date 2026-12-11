@@ -344,8 +344,8 @@ func TestUnmarshalPrivateJWKAllowed(t *testing.T) {
 		t.Errorf("expected *rsa.PrivateKey, got %T", jwk.Key)
 	}
 
-	var jwks JSONWebKeySet
-	require.NoError(t, json.Unmarshal([]byte(`{"keys":[`+string(raw)+`]}`), &jwks))
+	jwks, err := ParseJSONWebKeySet([]byte(`{"keys":[`+string(raw)+`]}`), AllowPrivateKeys())
+	require.NoError(t, err)
 	if len(jwks.Keys) != 1 {
 		t.Fatalf("expected 1 key, got %d", len(jwks.Keys))
 	}
