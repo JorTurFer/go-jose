@@ -31,6 +31,38 @@ released with several breaking API changes, and will require Go's
 `encoding/json/v2` and Go 1.27.  In the future it will support at least the
 current and previous Go release.
 
+#### Migrating JWK Sets to v5
+
+`JSONWebKeySet.Keys` is no longer an exported field, and a `JSONWebKeySet` can
+no longer be read or written with `encoding/json` directly (the attempt returns
+an error, also when the set is embedded in another struct).
+
+| v4 | v5 |
+| --- | --- |
+| `json.Unmarshal(data, &set)` | `set, err := jose.ParseJSONWebKeySet(data)` |
+| `json.Marshal(&set)` | `jose.MarshalJSONWebKeySet(set)` |
+| `set.Keys` | `set.Keys()` |
+| `jose.JSONWebKeySet{Keys: keys}` | `jose.NewJSONWebKeySet(keys...)` |
+
+For any set you don't control, such as one fetched from a `jwks_uri`, use
+`ParseJSONWebKeySet(data)` with no options. By default it follows RFC 7517
+section 5 and skips keys it does not understand, such as an unknown `kty` or an
+unsupported curve, instead of failing the whole set. A token signed with a
+skipped key fails verification with `ErrJWKSKidNotFound`, so skipping doesn't
+make anything less secure. It also rejects keys with private parameters. Use
+`OnSkippedKey` to find out which keys were skipped.
+
+For information, `json.Unmarshal` in v4 failed the whole set on any unsupported
+key and accepted private keys. `FailOnUnsupportedKeys()` is only meant for
+strictly validating sets that you produce yourself, and `AllowPrivateKeys()` for
+input you trust, such as your own key files. Never use `AllowPrivateKeys()` with
+a set fetched from somebody else's `jwks_uri`.
+
+A struct that embeds `JSONWebKeySet` (to add fields next to `keys`) must use a
+separate struct for the extra fields instead, and parse the same bytes twice:
+once into that struct and once with `ParseJSONWebKeySet`. Members that a struct
+doesn't declare, such as `keys`, are ignored when unmarshaling.
+
 Version 4 is now feature-frozen, receiving only bug fixes.
 
     import "github.com/go-jose/go-jose/v4"

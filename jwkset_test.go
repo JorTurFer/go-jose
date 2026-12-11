@@ -17,13 +17,17 @@
 package jose
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
+	jsonv1 "encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -272,5 +276,134 @@ func TestParseJSONWebKeySetOnSkippedKey(t *testing.T) {
 	}))
 	if !errors.Is(err, ErrUnsupportedKeyType) || len(got) != 0 {
 		t.Errorf("strict mode: err=%v, callbacks=%v", err, got)
+	}
+}
+
+func TestJSONWebKeySetEmbeddedFailsLoudly(t *testing.T) {
+	// Same shape as go-spiffe's bundleDoc up to v2.9.0.
+	type bundleDoc struct {
+		JSONWebKeySet
+		Sequence    uint64 `json:"spiffe_sequence,omitempty"`
+		RefreshHint int64  `json:"spiffe_refresh_hint,omitempty"`
+	}
+
+	var doc bundleDoc
+	err := json.Unmarshal([]byte(`{"keys":[],"spiffe_sequence":7}`), &doc)
+	if !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Unmarshal into embedding struct: got %v, want ErrJWKSJSONUnsupported", err)
+	}
+
+	doc = bundleDoc{JSONWebKeySet: *NewJSONWebKeySet(), Sequence: 7}
+	out, err := json.Marshal(doc)
+	if !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Marshal of embedding struct: got %q, %v; want ErrJWKSJSONUnsupported", out, err)
+	}
+	if _, err = json.Marshal(&doc); !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Marshal of pointer to embedding struct: got %v, want ErrJWKSJSONUnsupported", err)
+	}
+}
+
+func TestJSONWebKeySetDirectJSONFails(t *testing.T) {
+	var set JSONWebKeySet
+	if err := json.Unmarshal([]byte(`{"keys":[]}`), &set); !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Unmarshal: got %v, want ErrJWKSJSONUnsupported", err)
+	}
+	if _, err := json.Marshal(&set); !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Marshal of pointer: got %v, want ErrJWKSJSONUnsupported", err)
+	}
+	if _, err := json.Marshal(set); !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Marshal of value: got %v, want ErrJWKSJSONUnsupported", err)
+	}
+	if !strings.Contains(ErrJWKSJSONUnsupported.Error(), "ParseJSONWebKeySet") {
+		t.Error("error message should say what to use instead")
+	}
+}
+
+func TestMarshalJSONWebKeySetRoundTrip(t *testing.T) {
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := NewJSONWebKeySet(
+		JSONWebKey{Key: ec, KeyID: "ec", Algorithm: "ES256"},
+		JSONWebKey{Key: rsaTestKey, KeyID: "rsa"},
+		mldsaPublicJWKForTest(t, "akp"),
+	)
+
+	first, err := MarshalJSONWebKeySet(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseJSONWebKeySet(first, AllowPrivateKeys())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := MarshalJSONWebKeySet(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Errorf("round trip changed the output:\n%s\n%s", first, second)
+	}
+}
+
+func TestMarshalJSONWebKeySetEmpty(t *testing.T) {
+	for _, set := range []*JSONWebKeySet{nil, {}, NewJSONWebKeySet()} {
+		out, err := MarshalJSONWebKeySet(set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(out) != `{"keys":[]}` {
+			t.Errorf("got %s, want {\"keys\":[]}", out)
+		}
+	}
+}
+
+func TestJSONWebKeySetKeysIsACopy(t *testing.T) {
+	in := []JSONWebKey{{KeyID: "a"}}
+	set := NewJSONWebKeySet(in...)
+	in[0].KeyID = "changed"
+	set.Keys()[0].KeyID = "changed"
+	if got := set.Keys()[0].KeyID; got != "a" {
+		t.Errorf("set was modified through a slice it shares with the caller: %q", got)
+	}
+}
+
+// Most of the ecosystem, go-spiffe included, still uses encoding/json (v1), so
+// the failures must hold there too.
+func TestJSONWebKeySetEmbeddedFailsLoudlyJSONv1(t *testing.T) {
+	type bundleDoc struct {
+		JSONWebKeySet
+		Sequence    uint64 `json:"spiffe_sequence,omitempty"`
+		RefreshHint int64  `json:"spiffe_refresh_hint,omitempty"`
+	}
+
+	var doc bundleDoc
+	err := jsonv1.Unmarshal([]byte(`{"keys":[],"spiffe_sequence":7}`), &doc)
+	if !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Unmarshal into embedding struct: got %v, want ErrJWKSJSONUnsupported", err)
+	}
+
+	doc = bundleDoc{JSONWebKeySet: *NewJSONWebKeySet(), Sequence: 7}
+	out, err := jsonv1.Marshal(doc)
+	if !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Marshal of embedding struct: got %q, %v; want ErrJWKSJSONUnsupported", out, err)
+	}
+	out, err = jsonv1.Marshal(&doc)
+	if !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Marshal of pointer to embedding struct: got %q, %v; want ErrJWKSJSONUnsupported", out, err)
+	}
+}
+
+func TestJSONWebKeySetDirectJSONFailsJSONv1(t *testing.T) {
+	var set JSONWebKeySet
+	if err := jsonv1.Unmarshal([]byte(`{"keys":[]}`), &set); !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Unmarshal: got %v, want ErrJWKSJSONUnsupported", err)
+	}
+	if _, err := jsonv1.Marshal(&set); !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Marshal of pointer: got %v, want ErrJWKSJSONUnsupported", err)
+	}
+	if _, err := jsonv1.Marshal(set); !errors.Is(err, ErrJWKSJSONUnsupported) {
+		t.Errorf("Marshal of value: got %v, want ErrJWKSJSONUnsupported", err)
 	}
 }
