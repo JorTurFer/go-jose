@@ -29,6 +29,13 @@ type JWKSetOption func(*jwkSetOptions)
 type jwkSetOptions struct {
 	failOnUnsupported bool
 	allowPrivate      bool
+	onSkipped         func(kid, kty string, err error)
+}
+
+func (o *jwkSetOptions) skipped(kid, kty string, err error) {
+	if o.onSkipped != nil {
+		o.onSkipped(kid, kty, err)
+	}
 }
 
 // FailOnUnsupportedKeys makes ParseJSONWebKeySet fail if the set contains a key
@@ -50,6 +57,15 @@ func FailOnUnsupportedKeys() JWKSetOption {
 // use with untrusted input. Do not use this option with untrusted input.
 func AllowPrivateKeys() JWKSetOption {
 	return func(o *jwkSetOptions) { o.allowPrivate = true }
+}
+
+// OnSkippedKey registers a function that ParseJSONWebKeySet calls for each key
+// it leaves out of the result, in the order they appear in the set. kid and kty
+// are the key's "kid" and "kty" members; kid is empty if the key has none, and
+// kty is never empty. err satisfies errors.Is(err, ErrUnsupportedKeyType). The
+// function is never called when [FailOnUnsupportedKeys] is set.
+func OnSkippedKey(f func(kid, kty string, err error)) JWKSetOption {
+	return func(o *jwkSetOptions) { o.onSkipped = f }
 }
 
 // knownKeyTypes are the "kty" values go-jose may be able to decode. Whether a
@@ -112,12 +128,14 @@ func ParseJSONWebKeySet(data []byte, opts ...JWKSetOption) (*JSONWebKeySet, erro
 			if o.failOnUnsupported {
 				return nil, fmt.Errorf("go-jose/go-jose: invalid JWK Set: key %d: %w", i, ErrUnsupportedKeyType)
 			}
+			o.skipped(head.Kid, head.Kty, ErrUnsupportedKeyType)
 			continue
 		}
 
 		var key JSONWebKey
 		if err := key.unmarshalJSON(member, o.allowPrivate); err != nil {
 			if errors.Is(err, ErrUnsupportedKeyType) && !o.failOnUnsupported {
+				o.skipped(head.Kid, head.Kty, err)
 				continue
 			}
 			return nil, fmt.Errorf("go-jose/go-jose: invalid JWK Set: key %d: %w", i, err)

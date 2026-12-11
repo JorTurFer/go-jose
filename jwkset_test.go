@@ -23,6 +23,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -214,5 +215,62 @@ func TestVerifyWithParsedSetContainingAKP(t *testing.T) {
 	}
 	if string(payload) != "payload" {
 		t.Errorf("got payload %q", payload)
+	}
+}
+
+func TestParseJSONWebKeySetOnSkippedKeyUnknownAKPAlgorithm(t *testing.T) {
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecJWK := marshalJWKForTest(t, JSONWebKey{Key: &ec.PublicKey, KeyID: "ec1", Algorithm: "ES256"})
+	data := `{"keys":[` + ecJWK + `,{"kty":"AKP","alg":"SLH-DSA-SHA2-128s","kid":"slh","pub":"AQ"}]}`
+
+	var calls int
+	set, err := ParseJSONWebKeySet([]byte(data), OnSkippedKey(func(kid, kty string, err error) {
+		calls++
+		if kid != "slh" || kty != "AKP" || !errors.Is(err, ErrUnsupportedKeyType) {
+			t.Errorf("OnSkippedKey(%q, %q, %v), want slh, AKP, ErrUnsupportedKeyType", kid, kty, err)
+		}
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || len(set.Keys) != 1 || set.Keys[0].KeyID != "ec1" {
+		t.Errorf("got %d callbacks and keys %+v, want 1 callback and only ec1", calls, set.Keys)
+	}
+}
+
+func TestParseJSONWebKeySetOnSkippedKey(t *testing.T) {
+	type skip struct{ kid, kty string }
+	var got []skip
+	data := `{"keys":[
+		{"kty":"FUTURE","kid":"fut1","n":"!!not base64!!"},
+		{"kty":"oct","kid":"sym","k":"AAAA"},
+		{"kty":"EC","kid":"p224","crv":"P-224","x":"AQ","y":"AQ"}]}`
+	set, err := ParseJSONWebKeySet([]byte(data), AllowPrivateKeys(), OnSkippedKey(func(kid, kty string, err error) {
+		if !errors.Is(err, ErrUnsupportedKeyType) {
+			t.Errorf("%s: got %v, want ErrUnsupportedKeyType", kid, err)
+		}
+		got = append(got, skip{kid, kty})
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(set.Keys) != 1 || set.Keys[0].KeyID != "sym" {
+		t.Errorf("unexpected keys: %+v", set.Keys)
+	}
+	want := []skip{{"fut1", "FUTURE"}, {"p224", "EC"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("skipped %v, want %v", got, want)
+	}
+
+	// In strict mode the set fails and nothing is reported as skipped.
+	got = nil
+	_, err = ParseJSONWebKeySet([]byte(data), FailOnUnsupportedKeys(), AllowPrivateKeys(), OnSkippedKey(func(kid, kty string, err error) {
+		got = append(got, skip{kid, kty})
+	}))
+	if !errors.Is(err, ErrUnsupportedKeyType) || len(got) != 0 {
+		t.Errorf("strict mode: err=%v, callbacks=%v", err, got)
 	}
 }
