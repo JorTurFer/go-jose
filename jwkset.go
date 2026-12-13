@@ -30,7 +30,7 @@ type JSONWebKeySetOptions struct{}
 
 // NewJSONWebKeySet returns a JWK Set containing a copy of the given keys.
 func NewJSONWebKeySet(keys ...JSONWebKey) *JSONWebKeySet {
-	return &JSONWebKeySet{Keys: append([]JSONWebKey{}, keys...)}
+	return &JSONWebKeySet{keys: append([]JSONWebKey{}, keys...)}
 }
 
 // knownKeyTypes are the "kty" values go-jose may be able to decode. Whether a
@@ -71,7 +71,7 @@ func ParseJSONWebKeySet(data []byte, opts *JSONWebKeySetOptions) (*JSONWebKeySet
 		return nil, errors.New("go-jose/go-jose: invalid JWK Set: missing \"keys\" member")
 	}
 
-	set := &JSONWebKeySet{Keys: []JSONWebKey{}}
+	set := &JSONWebKeySet{keys: []JSONWebKey{}}
 
 	for i, member := range *doc.Keys {
 		// Look at kty before anything else. Decoding a whole key validates
@@ -96,8 +96,24 @@ func ParseJSONWebKeySet(data []byte, opts *JSONWebKeySetOptions) (*JSONWebKeySet
 			}
 			return nil, fmt.Errorf("go-jose/go-jose: invalid JWK Set: key %d: %w", i, err)
 		}
-		set.Keys = append(set.Keys, key)
+		set.keys = append(set.keys, key)
 	}
 
 	return set, nil
+}
+
+// MarshalJSONWebKeySet encodes a JWK Set as {"keys":[...]}. A nil or empty set
+// is encoded with an empty array.
+//
+// Every key is written as it is, including any private or symmetric key
+// material. [ParseJSONWebKeySet] does not accept such output, and it must not be
+// published.
+func MarshalJSONWebKeySet(s *JSONWebKeySet) ([]byte, error) {
+	doc := struct {
+		Keys []JSONWebKey `json:"keys"`
+	}{Keys: []JSONWebKey{}}
+	if s != nil && len(s.keys) > 0 {
+		doc.Keys = s.keys
+	}
+	return json.Marshal(doc)
 }

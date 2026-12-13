@@ -17,11 +17,11 @@
 package jose
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/mldsa"
 	"crypto/rand"
-	jsonv1 "encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -64,7 +64,7 @@ func TestParseJSONWebKeySetMixed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	keys := set.Keys
+	keys := set.Keys()
 	if len(keys) != 2 || keys[0].KeyID != "ec1" || keys[1].KeyID != "akp1" {
 		t.Fatalf("unexpected keys: %+v", keys)
 	}
@@ -88,8 +88,8 @@ func TestParseJSONWebKeySetUnknownAKPAlgorithm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(set.Keys) != 1 || set.Keys[0].KeyID != "ec1" {
-		t.Errorf("unexpected keys: %+v", set.Keys)
+	if len(set.Keys()) != 1 || set.Keys()[0].KeyID != "ec1" {
+		t.Errorf("unexpected keys: %+v", set.Keys())
 	}
 }
 
@@ -139,8 +139,8 @@ func TestParseJSONWebKeySetEmpty(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", data, err)
 		}
-		if len(set.Keys) != 0 {
-			t.Errorf("%s: got %d keys", data, len(set.Keys))
+		if len(set.Keys()) != 0 {
+			t.Errorf("%s: got %d keys", data, len(set.Keys()))
 		}
 	}
 }
@@ -150,8 +150,8 @@ func TestParseJSONWebKeySetAllSkipped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(set.Keys) != 0 {
-		t.Errorf("got %d keys, want 0", len(set.Keys))
+	if len(set.Keys()) != 0 {
+		t.Errorf("got %d keys, want 0", len(set.Keys()))
 	}
 }
 
@@ -166,8 +166,8 @@ func TestVerifyWithParsedSetContainingAKP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(set.Keys) != 2 {
-		t.Fatalf("got %d keys, want 2", len(set.Keys))
+	if len(set.Keys()) != 2 {
+		t.Fatalf("got %d keys, want 2", len(set.Keys()))
 	}
 
 	signer, err := NewSigner(SigningKey{Algorithm: ES256, Key: JSONWebKey{Key: ec, KeyID: "ec1"}}, nil)
@@ -205,7 +205,7 @@ func TestParseJSONWebKeySetNilAndEmptyOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(withNil.Keys) != 1 || !reflect.DeepEqual(withNil, withEmpty) {
+	if len(withNil.Keys()) != 1 || !reflect.DeepEqual(withNil, withEmpty) {
 		t.Errorf("got %+v with nil options and %+v with empty options", withNil, withEmpty)
 	}
 }
@@ -236,21 +236,68 @@ func TestNewJSONWebKeySetCopiesKeys(t *testing.T) {
 	in := []JSONWebKey{{KeyID: "a"}}
 	set := NewJSONWebKeySet(in...)
 	in[0].KeyID = "changed"
-	if got := set.Keys[0].KeyID; got != "a" {
+	if got := set.Keys()[0].KeyID; got != "a" {
 		t.Errorf("set shares the caller's slice: %q", got)
 	}
 }
 
-func TestNewJSONWebKeySetEmptyRoundTrip(t *testing.T) {
-	// encoding/json (v1) writes a nil slice as null, which is not a valid set.
-	out, err := jsonv1.Marshal(NewJSONWebKeySet())
+func TestJSONWebKeySetKeysReturnsACopy(t *testing.T) {
+	set := NewJSONWebKeySet(JSONWebKey{KeyID: "a"})
+	set.Keys()[0].KeyID = "changed"
+	if got := set.Keys()[0].KeyID; got != "a" {
+		t.Errorf("set was modified through Keys(): %q", got)
+	}
+}
+
+func TestJSONWebKeySetNilReceiver(t *testing.T) {
+	var set *JSONWebKeySet
+	if got := set.Keys(); got != nil {
+		t.Errorf("Keys() on nil set = %v, want nil", got)
+	}
+	if got := set.Key("a"); got != nil {
+		t.Errorf("Key() on nil set = %v, want nil", got)
+	}
+}
+
+func TestMarshalJSONWebKeySetRoundTrip(t *testing.T) {
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(out) != `{"keys":[]}` {
-		t.Errorf("got %s, want {\"keys\":[]}", out)
-	}
-	if _, err := ParseJSONWebKeySet(out, nil); err != nil {
+	set := NewJSONWebKeySet(
+		JSONWebKey{Key: &ec.PublicKey, KeyID: "ec", Algorithm: "ES256"},
+		JSONWebKey{Key: &rsaTestKey.PublicKey, KeyID: "rsa"},
+		mldsaPublicJWKForTest(t, "akp"),
+	)
+
+	first, err := MarshalJSONWebKeySet(set)
+	if err != nil {
 		t.Fatal(err)
+	}
+	parsed, err := ParseJSONWebKeySet(first, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Keys()) != 3 {
+		t.Fatalf("got %d keys, want 3", len(parsed.Keys()))
+	}
+	second, err := MarshalJSONWebKeySet(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Errorf("round trip changed the output:\n%s\n%s", first, second)
+	}
+}
+
+func TestMarshalJSONWebKeySetEmpty(t *testing.T) {
+	for _, set := range []*JSONWebKeySet{nil, {}, NewJSONWebKeySet()} {
+		out, err := MarshalJSONWebKeySet(set)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(out) != `{"keys":[]}` {
+			t.Errorf("got %s, want {\"keys\":[]}", out)
+		}
 	}
 }
